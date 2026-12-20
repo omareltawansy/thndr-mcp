@@ -69,6 +69,7 @@ import { FirebaseIdentityProvider } from './data-sources/firebase/firebase-ident
 import { SessionFile } from './data-sources/local/session-file';
 import { StderrLogger } from './data-sources/logging/stderr-logger';
 import { type FetchFn, ThndrHttpClient } from './data-sources/thndr/http-client';
+import { RequestLimiter } from './data-sources/thndr/rate-limiter';
 import { FileLoginFlowRepository } from './repositories/local/login-flow-repository';
 import { FileSessionRepository } from './repositories/local/session-repository';
 import { HttpThndrAuthGateway } from './repositories/thndr/auth-gateway';
@@ -99,6 +100,8 @@ export function compose(config: AppConfig, overrides: CompositionOverrides = {})
   const identity = overrides.identity
     ? overrides.identity(persistence)
     : new FirebaseIdentityProvider(persistence);
+  // One budget for every Thndr client: they all count against the same account.
+  const limiter = new RequestLimiter(config.rateLimit);
   const http = (baseUrl: string, tokenProvider?: SessionTokenProvider) =>
     new ThndrHttpClient({
       baseUrl,
@@ -108,6 +111,7 @@ export function compose(config: AppConfig, overrides: CompositionOverrides = {})
       language: config.language,
       userAgent: config.userAgent,
       logger,
+      limiter,
     });
 
   // Identity & Access

@@ -1,5 +1,6 @@
 import { defaultSessionPath } from './data-sources/local/session-file';
 import { type LogLevel, parseLogLevel } from './data-sources/logging/stderr-logger';
+import { DEFAULT_RATE_LIMIT, type RateLimit } from './data-sources/thndr/rate-limiter';
 
 /** Runtime configuration, read from environment variables (see README). */
 export interface AppConfig {
@@ -17,6 +18,8 @@ export interface AppConfig {
    * fail with its auth error instead of opening the browser login page, for unattended callers.
    */
   loginOnDemand: boolean;
+  /** Client-side limits on requests to Thndr (`THNDR_MAX_CONCURRENT_REQUESTS`, `THNDR_REQUESTS_PER_SECOND`, `THNDR_REQUEST_BURST`). */
+  rateLimit: RateLimit;
 }
 
 /** `x-thndrx-runtime-version` of the ThndrX build the adapters were verified against (`npm run sync:api`). */
@@ -35,6 +38,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 thndr-mcp',
     deviceName: env.THNDR_DEVICE_NAME || 'thndr-mcp',
     loginOnDemand: !isOff(env.THNDR_LOGIN_ON_DEMAND),
+    rateLimit: {
+      maxConcurrent: Math.floor(
+        nonNegative(env.THNDR_MAX_CONCURRENT_REQUESTS, DEFAULT_RATE_LIMIT.maxConcurrent),
+      ),
+      requestsPerSecond: nonNegative(env.THNDR_REQUESTS_PER_SECOND, DEFAULT_RATE_LIMIT.requestsPerSecond),
+      burst: Math.max(1, Math.floor(nonNegative(env.THNDR_REQUEST_BURST, DEFAULT_RATE_LIMIT.burst))),
+    },
   };
 }
 
@@ -43,3 +53,9 @@ function isOff(value: string | undefined): boolean {
   return /^(off|false|0|no)$/i.test((value ?? '').trim());
 }
 
+/** A number ≥ 0 (0 turns a limit off); unset or malformed values keep the default. */
+function nonNegative(value: string | undefined, fallback: number): number {
+  const trimmed = (value ?? '').trim();
+  const parsed = Number(trimmed);
+  return trimmed !== '' && Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}

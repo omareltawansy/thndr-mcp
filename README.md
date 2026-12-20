@@ -175,6 +175,7 @@ full object; call the matching query to see the new state (e.g. `create_watchlis
 | `THNDR_USER_AGENT` | Chrome-like | User agent of HTTP requests to Thndr |
 | `THNDR_DEVICE_NAME` | `thndr-mcp` | Device name in the login approval link (shown as a QR code; keep it short) |
 | `THNDR_LOGIN_ON_DEMAND` | on | The MCP server opens the browser login page when a call finds no session; `off` makes the call fail with its auth error instead, for unattended callers |
+| `THNDR_MAX_CONCURRENT_REQUESTS` / `THNDR_REQUESTS_PER_SECOND` / `THNDR_REQUEST_BURST` | `8` / `10` / `20` | Client-side limits on requests to Thndr ([ADR 0023](docs/adr/0023-client-side-rate-limiting.md)); a single tool call always fits in the burst. `0` turns the concurrency or rate limit off; the burst is at least 1 |
 
 ## Development
 

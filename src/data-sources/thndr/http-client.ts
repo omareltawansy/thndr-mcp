@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { FeatureDisabledError, NotAuthenticatedError, UpstreamError } from '../../application/errors';
 import type { AccessTokenProvider } from '../../application/ports/access-token-provider';
 import type { Logger } from '../../application/ports/logger';
+import type { RequestLimiter } from './rate-limiter';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type QueryValue = string | number | boolean | undefined | null | ReadonlyArray<string | number>;
@@ -28,6 +29,8 @@ export interface ThndrHttpClientOptions {
   userAgent?: string;
   /** Waits before retrying a rate-limited read (tests inject a fake). */
   sleep?: (ms: number) => Promise<void>;
+  /** Shared by every client of the process, so all Thndr calls count against one budget. None = unlimited. */
+  limiter?: RequestLimiter;
 }
 
 /** Longest wait honoured before retrying a rate-limited read. */
@@ -91,12 +94,16 @@ export class ThndrHttpClient {
   ): Promise<HttpResponse<T>> {
     const auth = options.auth ?? 'full';
     let response = await this.send(method, path, options, auth);
-    if (method === 'GET' && response.status === 429) {
+    if (response.status === 429) {
       const wait = rateLimitWaitMs(response.headers.get('retry-after'));
-      this.options.logger?.info('thndr: rate limited, retrying once', { method, path, waitMs: wait });
-      await discard(response);
-      await (this.options.sleep ?? delay)(wait);
-      response = await this.send(method, path, options, auth);
+      // Every request of the process backs off, not just this one.
+      this.options.limiter?.pause(wait);
+      if (method === 'GET') {
+        this.options.logger?.info('thndr: rate limited, retrying once', { method, path, waitMs: wait });
+        await discard(response);
+        await (this.options.sleep ?? delay)(wait);
+        response = await this.send(method, path, options, auth);
+      }
     }
     if (auth === 'full' && (response.status === 401 || response.status === 403)) {
       // A 403 that says a feature is disabled (e.g. market depth for a US stock) is final: refreshing the token would
@@ -162,6 +169,8 @@ export class ThndrHttpClient {
     }
     const url = this.buildUrl(path, options.query);
     this.options.logger?.debug('thndr: request', { method, url });
+    // Taken after the token is in hand: a token refresh sends its own request, which must not wait behind this one.
+    const release = await this.options.limiter?.acquire();
     try {
       return await this.fetchFn(url, {
         method,
@@ -178,6 +187,8 @@ export class ThndrHttpClient {
           cause,
         },
       );
+    } finally {
+      release?.();
     }
   }
 
