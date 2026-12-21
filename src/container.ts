@@ -40,7 +40,10 @@ import { GetRecentTrades } from './application/market-data/queries/get-recent-tr
 import { GetScreeners } from './application/market-data/queries/get-screeners';
 import { GetTagInstruments } from './application/market-data/queries/get-tag-instruments';
 import { GetTags } from './application/market-data/queries/get-tags';
+import { GetTechnicalIndicators } from './application/market-data/queries/get-technical-indicators';
+import { GetTechnicalSummary } from './application/market-data/queries/get-technical-summary';
 import { GetTrending } from './application/market-data/queries/get-trending';
+import { ListTechnicalIndicators } from './application/market-data/queries/list-technical-indicators';
 import { ScreenMarket } from './application/market-data/queries/screen-market';
 import { SearchInstruments } from './application/market-data/queries/search-instruments';
 import { IndexMembership } from './application/market-data/services/index-membership';
@@ -177,6 +180,9 @@ export function compose(config: AppConfig, overrides: CompositionOverrides = {})
     new GetInstrumentDetails(market),
     new GetPriceSnapshot(market),
     new GetPriceHistory(market),
+    new GetTechnicalIndicators(market),
+    new GetTechnicalSummary(market),
+    new ListTechnicalIndicators(),
     new GetMarketDepth(market),
     new GetRecentTrades(market),
     new GetMarketStatus(market),

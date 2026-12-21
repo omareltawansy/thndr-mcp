@@ -11,6 +11,8 @@ export const CLI_POSITIONALS: Readonly<Record<string, readonly string[]>> = {
   get_instrument_details: ['symbol'],
   get_price_snapshot: ['symbols'],
   get_price_history: ['symbol'],
+  get_technical_indicators: ['symbol', 'indicators'],
+  get_technical_summary: ['symbols'],
   get_market_depth: ['symbol'],
   get_recent_trades: ['symbol'],
   get_index_constituents: ['index'],

@@ -204,6 +204,11 @@ describe('MCP ↔ CLI parity (same use cases, same results)', () => {
     { tool: 'get_account_summary', args: {}, argv: ['get-account-summary'] },
     { tool: 'get_watchlists', args: {}, argv: ['get-watchlists'] },
     { tool: 'get_account_orders', args: { limit: 5 }, argv: ['get-account-orders', '--limit', '5'] },
+    {
+      tool: 'list_technical_indicators',
+      args: { group: 'levels' },
+      argv: ['list-technical-indicators', '--group', 'levels'],
+    },
   ];
 
   it('returns identical JSON for the same use case in every bounded context', async () => {
@@ -307,6 +312,16 @@ describe('MCP ↔ CLI parity (same use cases, same results)', () => {
         tool: 'get_price_history',
         args: { symbol: 'COMI', from: 'soon' },
         argv: ['get-price-history', 'COMI', '--from', 'soon'],
+      },
+      {
+        tool: 'get_technical_indicators',
+        args: { symbol: 'COMI', indicators: ['rsi', 'ema:50'], bars: 0 },
+        argv: ['get-technical-indicators', 'COMI', 'rsi', 'ema:50', '--bars', '0'],
+      },
+      {
+        tool: 'get_technical_summary',
+        args: { symbols: ['COMI'], resolution: '2h' },
+        argv: ['get-technical-summary', 'COMI', '--resolution', '2h'],
       },
     ];
     for (const c of invalid) {
