@@ -1,16 +1,16 @@
-import { type CandleResolution, historyWindow, RESOLUTION_MS } from '../../../domain/market-data/candle';
+import type { MarketDataDependencies } from '../../src/application/market-data/dependencies';
+import { dataMarket } from '../../src/application/market-data/services/snapshot-market';
+import { type CandleResolution, historyWindow, RESOLUTION_MS } from '../../src/domain/market-data/candle';
 import {
   type CloseGranularity,
   type CloseSpan,
   closeGranularity,
   spanCovering,
-} from '../../../domain/market-data/close-series';
-import type { IndicatorSeries } from '../../../domain/market-data/indicators/catalog';
-import type { Instrument } from '../../../domain/market-data/instrument';
-import { marketDayOf } from '../../../domain/market-data/market-calendar';
-import { MARKET_PROFILES, type Market, marketSupports } from '../../../domain/shared-kernel/market';
-import type { MarketDataDependencies } from '../dependencies';
-import { dataMarket } from './snapshot-market';
+} from '../../src/domain/market-data/close-series';
+import type { Instrument } from '../../src/domain/market-data/instrument';
+import { MARKET_PROFILES, type Market, marketSupports } from '../../src/domain/shared-kernel/market';
+import type { IndicatorSeries } from './indicators/catalog';
+import { marketDayOf } from './market-day';
 
 const DAY_MS = 86_400_000;
 /** The longest regular session Thndr serves candles for (EGX 10:00–14:30). */
@@ -66,7 +66,7 @@ function lookback(resolution: CandleResolution, bars: number): number {
 }
 
 /**
- * Application service shared by the technical-indicator use cases (ADR 0024): loads the latest `bars` bars of an
+ * Application service shared by the technical-indicator use cases (see design.md): loads the latest `bars` bars of an
  * instrument, as candles where Thndr serves them (Egypt) and as closing prices elsewhere.
  */
 export class PriceSeriesLoader {

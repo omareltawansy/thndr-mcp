@@ -1,4 +1,4 @@
-# 0024. Technical indicators computed locally from Thndr price data
+# Technical indicators computed locally from Thndr price data
 
 - Status: Accepted
 - Date: 2026-12-21
@@ -10,16 +10,16 @@ publishes no indicator values:
 
 - ThndrX (the Thndr Trader web platform) draws its indicators with the TradingView charting library, which computes
   them in the browser from the OHLCV candles of `GET krakend /feed/advanced-charts/v2/{id}/trades`.
-- Its `/tvcharts/v1/*` endpoints (including `indicator-defaults`) only store chart layouts and indicator *settings*.
+- Its `/tvcharts/v1/*` endpoints (including `indicator-defaults`) only store chart layouts and indicator _settings_.
 - The Android app references a legacy `GET /assets-service/analysis/technical/{assetId}` and a Daily/Weekly/Monthly
   "trend" report (docs/api/mobile-app.md §P7). They were never live-verified, may be unused, and would give a fixed
   summary at best, not configurable indicators.
 
-Thndr does serve the raw data: full candles for Egypt, closing prices for the US and the UAE (ADR 0021).
+Thndr does serve the raw data: full candles for Egypt, closing prices for the US and the UAE.
 
 ## Decision
 
-We will compute indicators ourselves, as pure functions in the domain (`src/domain/market-data/indicators/`), over the
+We will compute indicators ourselves, as pure functions in the domain (`extras/technicals/indicators/`), over the
 price data thndr-mcp already fetches:
 
 - A catalog of 72 indicators in five groups (trend, momentum, volatility, volume, levels), each declaring its

@@ -1,7 +1,7 @@
 import { isNum, type Line, type Num } from './calculations';
 
 /**
- * Pivot levels for each bar from the previous period's high, low and close (ADR 0024). On daily bars the latest values
+ * Pivot levels for each bar from the previous period's high, low and close (see design.md). On daily bars the latest values
  * are today's levels from yesterday's session; on weekly bars, this week's from last week; on intraday bars, the
  * session's levels from the previous session, as TradingView's "Pivot Points Standard" does on its auto timeframe.
  */

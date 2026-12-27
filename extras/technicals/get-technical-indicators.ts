@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { CANDLE_RESOLUTIONS, type CandleResolution } from '../../../domain/market-data/candle';
-import { type Market, parseMarket } from '../../../domain/shared-kernel/market';
-import { FeatureDisabledError } from '../../errors';
-import { marketInput, symbolInput } from '../../inputs';
-import { type InputOf, Query } from '../../use-case';
-import type { MarketDataDependencies } from '../dependencies';
+import { FeatureDisabledError } from '../../src/application/errors';
+import { marketInput, symbolInput } from '../../src/application/inputs';
+import type { MarketDataDependencies } from '../../src/application/market-data/dependencies';
+import { type InputOf, Query } from '../../src/application/use-case';
+import { CANDLE_RESOLUTIONS, type CandleResolution } from '../../src/domain/market-data/candle';
+import { type Market, parseMarket } from '../../src/domain/shared-kernel/market';
 import {
   buildIndicatorReport,
   type IndicatorResult,
@@ -13,13 +13,13 @@ import {
   parseIndicatorList,
   seriesNotes,
   type UnavailableIndicator,
-} from '../services/indicator-report';
+} from './indicator-report';
 import {
   expectedBarsPerYear,
   isIntradayResolution,
   type LoadedSeries,
   PriceSeriesLoader,
-} from '../services/price-series-loader';
+} from './price-series-loader';
 
 const input = {
   symbol: symbolInput,

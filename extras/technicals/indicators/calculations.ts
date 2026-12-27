@@ -1,5 +1,5 @@
 /**
- * Technical-indicator arithmetic (ADR 0024): pure functions over price series, oldest value first. Every function
+ * Technical-indicator arithmetic (see design.md): pure functions over price series, oldest value first. Every function
  * returns one value per input bar, `null` where the indicator is not defined yet (warm-up) or an input is missing.
  * Formulas follow TradingView's built-ins, which ThndrX charts with: Wilder smoothing for RSI and ATR, population
  * standard deviation for Bollinger Bands, EMAs seeded with the SMA of their first window.

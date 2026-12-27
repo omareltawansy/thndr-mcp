@@ -15,7 +15,7 @@ import {
 } from './calculations';
 import { medianPrice, typicalPrice } from './oscillators';
 
-/** Volatility and volume indicators (ADR 0024). Same conventions as `calculations.ts`. */
+/** Volatility and volume indicators (see design.md). Same conventions as `calculations.ts`. */
 
 const rollingSum = (line: readonly Num[], period: number): Line =>
   line.map((_, i) => {

@@ -1,6 +1,5 @@
 import { defaultSessionPath } from './data-sources/local/session-file';
 import { type LogLevel, parseLogLevel } from './data-sources/logging/stderr-logger';
-import { DEFAULT_RATE_LIMIT, type RateLimit } from './data-sources/thndr/rate-limiter';
 
 /** Runtime configuration, read from environment variables (see README). */
 export interface AppConfig {
@@ -14,12 +13,16 @@ export interface AppConfig {
   /** Device name in the login approval deep link (shown as a QR code, so keep it short). */
   deviceName: string;
   /**
+   * Account access. On when `THNDR_ACCOUNT` is unset or `on`; `off` (or any value it does not recognise) turns on
+   * privacy mode (ADR 0024): no portfolio or notification tools are registered, account paths are refused by the HTTP
+   * client and money keys are stripped from every response.
+   */
+  accountAccess: boolean;
+  /**
    * Login on demand in the MCP server (`THNDR_LOGIN_ON_DEMAND`). On by default; `off` makes a call without a session
    * fail with its auth error instead of opening the browser login page, for unattended callers.
    */
   loginOnDemand: boolean;
-  /** Client-side limits on requests to Thndr (`THNDR_MAX_CONCURRENT_REQUESTS`, `THNDR_REQUESTS_PER_SECOND`, `THNDR_REQUEST_BURST`). */
-  rateLimit: RateLimit;
 }
 
 /** `x-thndrx-runtime-version` of the ThndrX build the adapters were verified against (`npm run sync:api`). */
@@ -37,25 +40,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
       env.THNDR_USER_AGENT ||
       'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 thndr-mcp',
     deviceName: env.THNDR_DEVICE_NAME || 'thndr-mcp',
+    accountAccess: isOnOrUnset(env.THNDR_ACCOUNT),
     loginOnDemand: !isOff(env.THNDR_LOGIN_ON_DEMAND),
-    rateLimit: {
-      maxConcurrent: Math.floor(
-        nonNegative(env.THNDR_MAX_CONCURRENT_REQUESTS, DEFAULT_RATE_LIMIT.maxConcurrent),
-      ),
-      requestsPerSecond: nonNegative(env.THNDR_REQUESTS_PER_SECOND, DEFAULT_RATE_LIMIT.requestsPerSecond),
-      burst: Math.max(1, Math.floor(nonNegative(env.THNDR_REQUEST_BURST, DEFAULT_RATE_LIMIT.burst))),
-    },
   };
+}
+
+/**
+ * Unset, empty, `on`, `true`, `1` or `yes` (any case) keep a default-on feature on; any other value switches it off,
+ * so a mistyped value fails closed.
+ */
+function isOnOrUnset(value: string | undefined): boolean {
+  const trimmed = (value ?? '').trim();
+  return trimmed === '' || /^(on|true|1|yes)$/i.test(trimmed);
 }
 
 /** `off`, `false`, `0` or `no` (any case) switch a default-on feature off. */
 function isOff(value: string | undefined): boolean {
   return /^(off|false|0|no)$/i.test((value ?? '').trim());
-}
-
-/** A number ≥ 0 (0 turns a limit off); unset or malformed values keep the default. */
-function nonNegative(value: string | undefined, fallback: number): number {
-  const trimmed = (value ?? '').trim();
-  const parsed = Number(trimmed);
-  return trimmed !== '' && Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }

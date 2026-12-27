@@ -13,7 +13,7 @@ import {
   wma,
 } from './calculations';
 
-/** Momentum oscillators (ADR 0024). Same conventions as `calculations.ts`: oldest first, `null` while undefined. */
+/** Momentum oscillators (see design.md). Same conventions as `calculations.ts`: oldest first, `null` while undefined. */
 
 const combine = (lines: ReadonlyArray<readonly Num[]>, f: (values: number[]) => Num): Line =>
   (lines[0] ?? []).map((_, i) => {

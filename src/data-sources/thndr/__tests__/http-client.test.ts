@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeFetch, json } from '../../../__tests__/support/fake-fetch';
 import { FeatureDisabledError, NotAuthenticatedError, UpstreamError } from '../../../application/errors';
 import { describeError, rateLimitWaitMs, ThndrHttpClient } from '../http-client';
-import type { RequestLimiter } from '../rate-limiter';
 
 function tokens(...values: string[]) {
   let i = 0;
@@ -297,52 +296,6 @@ describe('ThndrHttpClient', () => {
       runtimeVersion: '1',
     });
     await expect(client2.get('/x', { auth: 'none' })).rejects.toThrow(/weird/);
-  });
-
-  it('takes a limiter slot for each request and gives it back, even when the request fails', async () => {
-    const release = vi.fn();
-    const limiter = { acquire: vi.fn(async () => release), pause: vi.fn() };
-    const ok = new ThndrHttpClient({
-      baseUrl: 'https://api.test',
-      fetch: fakeFetch(() => json({ ok: true })),
-      tokenProvider: tokens('T'),
-      runtimeVersion: '1',
-      limiter: limiter as unknown as RequestLimiter,
-    });
-    await ok.get('/x');
-    expect(limiter.acquire).toHaveBeenCalledOnce();
-    expect(release).toHaveBeenCalledOnce();
-
-    const failing = new ThndrHttpClient({
-      baseUrl: 'https://api.test',
-      fetch: fakeFetch(() => {
-        throw new TypeError('fetch failed');
-      }),
-      runtimeVersion: '1',
-      limiter: limiter as unknown as RequestLimiter,
-    });
-    await expect(failing.get('/x', { auth: 'none' })).rejects.toThrow(UpstreamError);
-    expect(release).toHaveBeenCalledTimes(2);
-  });
-
-  it('pauses the shared limiter for the Retry-After wait on any 429, reads and writes alike', async () => {
-    const limiter = { acquire: vi.fn(async () => () => {}), pause: vi.fn() };
-    const client = new ThndrHttpClient({
-      baseUrl: 'https://api.test',
-      fetch: fakeFetch(
-        () => json({}, 429, { 'retry-after': '3' }),
-        () => json({ v: 1 }),
-        () => json({}, 429),
-      ),
-      tokenProvider: tokens('T'),
-      runtimeVersion: '1',
-      sleep: async () => {},
-      limiter: limiter as unknown as RequestLimiter,
-    });
-    expect(await client.get('/x')).toEqual({ v: 1 });
-    expect(limiter.pause).toHaveBeenLastCalledWith(3_000);
-    await expect(client.post('/y', {})).rejects.toThrow('429 on POST /y');
-    expect(limiter.pause).toHaveBeenLastCalledWith(1_000);
   });
 
   it('falls back to global fetch', () => {

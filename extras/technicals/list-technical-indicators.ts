@@ -1,10 +1,6 @@
 import { z } from 'zod';
-import {
-  type IndicatorGroup,
-  indicatorDefinitions,
-  type Requirement,
-} from '../../../domain/market-data/indicators/catalog';
-import { type InputOf, Query } from '../../use-case';
+import { type InputOf, Query } from '../../src/application/use-case';
+import { type IndicatorGroup, indicatorDefinitions, type Requirement } from './indicators/catalog';
 
 const GROUPS = ['trend', 'momentum', 'volatility', 'volume', 'levels'] as const;
 

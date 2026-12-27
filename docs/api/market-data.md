@@ -291,7 +291,8 @@ stock fields as unknown (null). Index rows carry **no name**; the market indicat
 (live 2026-10-06: `SHARIAH` → "EGX33 (Sharia)", `EGX70 EWI` → "EGX70", `EGX30` → "EGX30"), so `IndexMembership`
 names indices from there. A row whose
 `last_trade_price` is 0 has not traded yet today: `last_change` is then `-previous_close` and `last_change_prc` 0
-(e.g. an OTC row).
+(e.g. an OTC row). thndr-mcp reports both as unknown (null) on such a row, and keeps them when `last_trade_price` is
+missing.
 
 Derived values the UI computes (useful for MCP tools): `market_cap = listed_shares * (last_trade_price || close_price)`,
 `relative_volume = total_volume / avg_30_day * 100`, `high_52_week_distance`, `low_52_week_distance` (% distance from last price),
@@ -438,9 +439,9 @@ interface Trade {                                          // [C] names from laz
 }
 ```
 
-Since ThndrX 3.11 (live 2026-12-18) v3 prints carry `side: "BID"` or `"ASK"`: the book side that took liquidity, so
-`BID` is a buyer-initiated print and `ASK` a seller-initiated one. The translator maps `BID`/`BUY` to `BUY` and
-`ASK`/`SELL` to `SELL`, in any case; anything else stays `UNKNOWN`.
+Since ThndrX 3.11 (live 2026-12-18) v3 prints carry `side: "BID"` or `"ASK"`: the book side the print hit. `ASK` is a
+buyer lifting the offer and `BID` is a seller hitting the bid, and ThndrX colours them green and red. The translator
+maps `ASK`/`BUY` to `BUY` and `BID`/`SELL` to `SELL`, in any case; `MID`, `LCK` and anything else stay `UNKNOWN`.
 
 ---
 
@@ -564,7 +565,9 @@ key such as `ref_price`, a `DateRange`, an unparsable `StringArray`) make `scree
 them instead of passing silently. Smaller differences: `screen_market` hides suspended instruments unless
 `includeSuspended` is set (so a preset can return fewer rows than ThndrX); a field Thndr omits is null in our quotes
 and counts as 0 in a range (ThndrX reads `Number(undefined)` = NaN and fails the row — no such row was seen live);
-and a saved screener runs only on the market it was saved for.
+and a saved screener runs only on the market it was saved for. `last_change` and `last_change_prc` filters use the
+formulas above, not the quote's `change` and `changePercent`: a stock with no trade today counts as −100 % as in ThndrX,
+while its row in the results shows null.
 
 **Built-in "recommended screeners"** (client-only presets, module 22462 in `chunks_2409…js:47-180`; English names from
 the `screeners.recommendedScreeners.*` strings) [C]. All filters are `NumberRange` unless stated:
@@ -844,6 +847,36 @@ interface AssetDaySnapshotRow { asset_id: string; previous_close: number; /* ope
 
 There is a third batch source, but it is not an HTTP endpoint of its own. It reuses `/assets-service/assets/marketwatch?market=` and picks out the requested asset IDs.
 
+#### 4d. `GET /securities/v1/marketwatch?market=<market>` [C] [live-verified 2026-12-18]
+
+- ThndrX 3.11's market watch reads this KrakenD route; the path is in the bundle (`endpoints.generated.md`).
+- `market`: `egypt`, `us`, `adsm` (UAE), `tdwl` or `simulator`. Egypt answered 282 rows of 63 fields (about 400 KB).
+- Response `{assets: [...]}`: a superset of the assets-service marketwatch row (§1.3), adding price limits, 1W, 1M,
+  6M and 1Y price anchors, 52-week distances, order and trade totals and the symbol state. Errors come as an
+  `error_*` key inside an HTTP 200, like every KrakenD call.
+- `get_market_watch` maps each row to a `MarketWatchRow`: the `Quote` fields plus the fields only this feed sends.
+  The ticker comes from `reuters`; `symbol_code` holds a stock's ISIN. Rows without a usable asset id or ticker are
+  dropped.
+- A `last_trade_price` of 0 means no trade yet today, so the trade price and the change are null. Any other price of 0
+  (bid, ask, open, high, low) means there is none.
+- On 2026-12-27 `avg_180_day` was null, and `total_buy` and `total_sell` were 0, for all 276 stocks, so they are not
+  mapped.
+- The tool returns 20 rows per page by default, each with `instrumentId`, `ticker`, `last`, `changePercent`,
+  `volume`, `value`, `bid` and `ask`. The caller can name other fields.
+
+#### 4e. `GET /securities/v1/details?asset_id=A&asset_id=B…` [C] [live-verified 2026-12-18]
+
+- Same request shape as §4a; the response is `{count, results}` with 84 fields per result.
+- Thndr returns at most 10 results per call, whatever the paging parameters, so `get_listing_flags` asks for 10 ids
+  at a time, one call after another. It reads every selected stock before it cuts the page, and lists the stocks
+  with no result in `notReturned`.
+- `is_right` is null for most stocks, so the tool falls back to the market watch, which always has it.
+- Listing fields read: `id`, `symbol`, `isin`, `reuters`, `market_id`, `industry`, `is_tradable`,
+  `is_shariah_compliant`, `is_volatile`, `is_illiquid`, `is_close_only`, `is_marked_for_delisting`, `delisting_date`,
+  `are_foreigners_allowed`, `marginable`, `is_otc`, `is_right`, `is_ipo`, `is_realtime_price_enabled`,
+  `is_buy_market_order_enabled`, `is_excluded_from_top_gainers_and_losers`, `risk_level`, `ceo`, `hq`,
+  `established_at`.
+
 ### 5. Notifications (client `Kc`)
 
 Evidence: `lazy_8560.8cb456d68f3e1793.js:84-126,198-212` and `chunks_2801-df46d7c8cf4859f7.js:1017-1036,2444-2470,2548`.
@@ -1036,6 +1069,16 @@ Percent keys (`_%` and growth rates) are already in percent.
    A second deviation: when the sector batch has no entry for the company itself, its single-company statements are
    used (ThndrX uses `{}` and shows nothing). The per-share section (EPS from net income / listed shares, BVPS) has no
    sector figures or rating in ThndrX and is not part of the comparison.
+   A third deviation (ADR 0023): ThndrX divides the EGP price straight by a company's financials even when the
+   company reports in another currency (e.g. `ORAS` reports in USD, giving a nonsense P/E ~350 vs a real ~6.4). Our adapter
+   converts each company's valuation price into its own reporting currency first, using Thndr's `USD/EGP` market
+   indicator (EGP per 1 USD, requested with `include_usd_rate=true` as ThndrX does), so the price-based multiples
+   are meaningful and one cross-currency company does not skew the sector sample. Each company is reconciled
+   against **its own** trading currency, so a peer that both trades and reports in USD is left unconverted. The
+   rate is loaded only when some company forms the EGP↔USD pair; a mismatch that cannot be reconciled (no rate, a
+   non-EGP↔USD pair such as `AED`, or a reporting code we do not model such as `EUR`) omits that company's
+   price-based multiples rather than show nonsense. The rate used is the indicator's current value, which may
+   differ from the valuation price's period-end date. Each conversion or omission is called out in `notes`.
 3. For each metric, the sector sample keeps only truthy values (zero and missing values are dropped). The statistics
    are the median (the mean of the two middle values for an even count), the minimum and the maximum.
 4. The percentile of the company's value in the ascending sample: `rank` = 1 + the count of values below it, `ties` =
@@ -1110,6 +1153,15 @@ interface NewsItem {
   image: string;
 }
 ```
+
+#### 8d. Analysed news (ThndrX 3.11) [C] [live-verified 2026-12-18]
+
+- One instrument: KrakenD `GET /krakend-thndr-x/news/v1/articles?asset_id=&page=&page_size=` (client `Kc`).
+- Egypt market-wide: the mobile gateway's `GET /explore/v1/news/articles?market=egypt&page=&page_size=` (see
+  [mobile-app.md](mobile-app.md) §2.6).
+- Both answer `{count, next, results}`; each item carries `sentiment`, `confidence`, `category`, `scope`,
+  `is_egx_official`, `ai_status`, `tickers`, and the title and summary per language (`title_i18n`, `summary_i18n`).
+  `get_news_feed` maps these. A page past the last one answers 404.
 
 ### 9. Unleash feature flags [C]
 
@@ -1268,6 +1320,19 @@ interface RichDoc { document: unknown }        // [I]
 ```
 
 ---
+
+#### 0.4 ThndrX 3.11: Rumble through Thndr's KrakenD [C] [live-verified 2026-12-18]
+
+ThndrX 3.11 adds the feature flag `thndrx_web_rumble_gateway`. With it on, the content calls above go to KrakenD
+`/krakend-thndr-x/rumble/v1/...` with the normal Thndr session token instead of `therumble.app/api/thndrx/...` with a
+minted Rumble token. The paths are `calls`, `calls/fundamental/{id}` (+ `/updates`), `calls/technical/{id}`,
+`coverage/sectors`, `coverage/{id}`, `portfolios` (+ `/{id}`, `/{id}/updates`), `watchlists/{id}`, `membership` and
+`link`.
+
+- `GET .../membership` answers `{access, link_status, rumble_email, rumble_uid, next_bill_date}`; `access` is null
+  without a subscription.
+- Lists come as `{objects, pagination}`.
+- A missing entitlement comes as `error_rumble` (`http_status_code` 403, `NOT_ENOUGH_ENTITLEMENTS`) inside an HTTP 200.
 
 ### 1. Experts
 

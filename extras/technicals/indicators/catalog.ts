@@ -1,4 +1,4 @@
-import { ValidationError } from '../../shared-kernel/errors';
+import { ValidationError } from '../../../src/domain/shared-kernel/errors';
 import {
   atr,
   bollinger,

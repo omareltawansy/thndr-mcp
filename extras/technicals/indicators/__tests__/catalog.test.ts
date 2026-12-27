@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ValidationError } from '../../../shared-kernel/errors';
+import { ValidationError } from '../../../../src/domain/shared-kernel/errors';
 import {
   INDICATOR_IDS,
   type IndicatorSeries,

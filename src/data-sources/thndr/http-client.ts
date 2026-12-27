@@ -1,8 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { FeatureDisabledError, NotAuthenticatedError, UpstreamError } from '../../application/errors';
+import {
+  AccessDeniedError,
+  FeatureDisabledError,
+  NotAuthenticatedError,
+  UpstreamError,
+} from '../../application/errors';
 import type { AccessTokenProvider } from '../../application/ports/access-token-provider';
 import type { Logger } from '../../application/ports/logger';
-import type { RequestLimiter } from './rate-limiter';
+import { stripAccountKeys } from './account-guard';
+
+/** Local guards a client applies before anything reaches Thndr (privacy mode, ADR 0024). */
+export interface RequestGuard {
+  /** Refuse paths this returns true for (account endpoints in privacy mode). */
+  denyPath?: (path: string) => boolean;
+  /** Remove keys matching this pattern from every successful response, at any depth. */
+  stripKeys?: RegExp;
+}
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 export type QueryValue = string | number | boolean | undefined | null | ReadonlyArray<string | number>;
@@ -29,8 +42,8 @@ export interface ThndrHttpClientOptions {
   userAgent?: string;
   /** Waits before retrying a rate-limited read (tests inject a fake). */
   sleep?: (ms: number) => Promise<void>;
-  /** Shared by every client of the process, so all Thndr calls count against one budget. None = unlimited. */
-  limiter?: RequestLimiter;
+  /** Privacy guard; none by default. */
+  guard?: RequestGuard;
 }
 
 /** Longest wait honoured before retrying a rate-limited read. */
@@ -92,18 +105,15 @@ export class ThndrHttpClient {
     path: string,
     options: RequestOptions = {},
   ): Promise<HttpResponse<T>> {
+    this.enforceGuard(method, path);
     const auth = options.auth ?? 'full';
     let response = await this.send(method, path, options, auth);
-    if (response.status === 429) {
+    if (method === 'GET' && response.status === 429) {
       const wait = rateLimitWaitMs(response.headers.get('retry-after'));
-      // Every request of the process backs off, not just this one.
-      this.options.limiter?.pause(wait);
-      if (method === 'GET') {
-        this.options.logger?.info('thndr: rate limited, retrying once', { method, path, waitMs: wait });
-        await discard(response);
-        await (this.options.sleep ?? delay)(wait);
-        response = await this.send(method, path, options, auth);
-      }
+      this.options.logger?.info('thndr: rate limited, retrying once', { method, path, waitMs: wait });
+      await discard(response);
+      await (this.options.sleep ?? delay)(wait);
+      response = await this.send(method, path, options, auth);
     }
     if (auth === 'full' && (response.status === 401 || response.status === 403)) {
       // A 403 that says a feature is disabled (e.g. market depth for a US stock) is final: refreshing the token would
@@ -141,6 +151,15 @@ export class ThndrHttpClient {
     return url.toString();
   }
 
+  /** Throws before any network call when the guard refuses `method path`. */
+  private enforceGuard(method: HttpMethod, path: string): void {
+    if (this.options.guard?.denyPath?.(path)) {
+      throw new AccessDeniedError(
+        `Privacy mode: ${method} ${path} reads account data and was not sent (unset THNDR_ACCOUNT to allow it).`,
+      );
+    }
+  }
+
   private requireTokenProvider(): AccessTokenProvider {
     if (!this.options.tokenProvider) throw new NotAuthenticatedError('No token provider configured');
     return this.options.tokenProvider;
@@ -169,8 +188,6 @@ export class ThndrHttpClient {
     }
     const url = this.buildUrl(path, options.query);
     this.options.logger?.debug('thndr: request', { method, url });
-    // Taken after the token is in hand: a token refresh sends its own request, which must not wait behind this one.
-    const release = await this.options.limiter?.acquire();
     try {
       return await this.fetchFn(url, {
         method,
@@ -187,8 +204,6 @@ export class ThndrHttpClient {
           cause,
         },
       );
-    } finally {
-      release?.();
     }
   }
 
@@ -209,6 +224,12 @@ export class ThndrHttpClient {
         response.status,
         code,
       );
+    }
+    const stripKeys = this.options.guard?.stripKeys;
+    if (stripKeys) {
+      const removed = stripAccountKeys(payload, stripKeys);
+      if (removed > 0)
+        this.options.logger?.info('thndr: privacy mode removed account keys', { method, path, removed });
     }
     return payload as T;
   }

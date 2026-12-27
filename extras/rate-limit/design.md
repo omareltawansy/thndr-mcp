@@ -1,4 +1,4 @@
-# 0023. Client-side rate limiting, generous by default
+# Client-side rate limiting, generous by default
 
 - Status: Accepted
 - Date: 2026-12-20

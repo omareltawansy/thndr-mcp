@@ -7,15 +7,15 @@ import {
   FakeMarketDataRepository,
   setupMarketData,
   withInstruments,
-} from '../../../../__tests__/support/fake-market-data';
-import type { Candle } from '../../../../domain/market-data/candle';
-import { INDICATOR_IDS } from '../../../../domain/market-data/indicators/catalog';
-import { UpstreamError } from '../../../errors';
-import { buildIndicatorReport, parseIndicatorList } from '../../services/indicator-report';
-import { expectedBarsPerYear, PriceSeriesLoader } from '../../services/price-series-loader';
+} from '../../../src/__tests__/support/fake-market-data';
+import { UpstreamError } from '../../../src/application/errors';
+import type { Candle } from '../../../src/domain/market-data/candle';
 import { GetTechnicalIndicators } from '../get-technical-indicators';
 import { describeTechnicals, GetTechnicalSummary, SUMMARY_INDICATORS } from '../get-technical-summary';
+import { buildIndicatorReport, parseIndicatorList } from '../indicator-report';
+import { INDICATOR_IDS } from '../indicators/catalog';
 import { ListTechnicalIndicators } from '../list-technical-indicators';
+import { expectedBarsPerYear, PriceSeriesLoader } from '../price-series-loader';
 
 const NOW = new Date('2026-01-15T12:00:00Z');
 const DAY = 86_400_000;

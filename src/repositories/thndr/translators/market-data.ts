@@ -6,11 +6,13 @@ import type {
   MarketDepthResponseDto,
   MarketIndicatorDto,
   MarketwatchAssetDto,
+  SecuritiesMarketwatchAssetDto,
   TradeDto,
 } from '../../../data-sources/thndr/dto/market-data';
 import { parseTimestamp, toNumber, toStringOrNull } from '../../../data-sources/thndr/wire';
 import { type Candle, type CandleResolution, createCandle } from '../../../domain/market-data/candle';
 import type { Instrument, Quote } from '../../../domain/market-data/instrument';
+import type { MarketWatchRow } from '../../../domain/market-data/market-watch';
 import type { BookLevel, OrderBook, TapeTrade, TradeSide } from '../../../domain/market-data/order-book';
 import { AssetId } from '../../../domain/shared-kernel/asset-id';
 import { type Market, parseAssetClass } from '../../../domain/shared-kernel/market';
@@ -145,7 +147,13 @@ function positiveOrNull(value: number | null): number | null {
   return value !== null && value > 0 ? value : null;
 }
 
-/** Maps one marketwatch row (§1.3). Returns null when the asset id or ticker is missing/invalid. */
+/**
+ * Maps one marketwatch row (§1.3). Returns null when the asset id or ticker is missing/invalid.
+ *
+ * A last trade price of exactly 0 means no trade yet today: Thndr then sends minus the previous close as the change, so
+ * the change and change % are unknown (null). That holds for index rows too, whose level is never 0. A missing last
+ * trade price says nothing about trading, so Thndr's change is kept.
+ */
 export function toQuote(dto: MarketwatchAssetDto | null | undefined): Quote | null {
   if (!dto || typeof dto !== 'object') return null;
   const instrumentId = parseAssetIdOrNull(dto.asset_id);
@@ -158,7 +166,9 @@ export function toQuote(dto: MarketwatchAssetDto | null | undefined): Quote | nu
   // 1900-01-01 trade date): report those as unknown. Their value and volume are the members' totals.
   const stockOnly = (value: number | null) => (isIndex ? null : value);
   // ThndrX: `last_trade_price || close_price` (0 means "no trade yet today").
-  const last = positiveOrNull(toNumber(dto.last_trade_price)) ?? toNumber(dto.close_price);
+  const lastTradePrice = toNumber(dto.last_trade_price);
+  const untraded = lastTradePrice === 0;
+  const last = positiveOrNull(lastTradePrice) ?? toNumber(dto.close_price);
   const previousClose = toNumber(dto.previous_close);
   const listedShares = stockOnly(toNumber(dto.listed_shares));
   const change =
@@ -176,8 +186,8 @@ export function toQuote(dto: MarketwatchAssetDto | null | undefined): Quote | nu
     open: toNumber(dto.open_price),
     high: toNumber(dto.high_price),
     low: toNumber(dto.low_price),
-    change,
-    changePercent: toNumber(dto.last_change_prc),
+    change: untraded ? null : change,
+    changePercent: untraded ? null : toNumber(dto.last_change_prc),
     bid: stockOnly(toNumber(dto.bid_price)),
     bidSize: stockOnly(toNumber(dto.bid_volume)),
     ask: stockOnly(toNumber(dto.ask_price)),
@@ -197,7 +207,7 @@ export function toQuote(dto: MarketwatchAssetDto | null | undefined): Quote | nu
     averageVolume30d: toNumber(dto.avg_30_day),
     averageVolume5d: toNumber(dto.avg_5_day),
     averageVolume90d: toNumber(dto.avg_90_day),
-    lastTradePrice: toNumber(dto.last_trade_price),
+    lastTradePrice,
     lastTradeVolume: stockOnly(toNumber(dto.last_trade_volume)),
     suspended: dto.symbol_state === 'S',
     lastTradeAt: isIndex ? null : lastTradeAt,
@@ -296,13 +306,14 @@ export function toOrderBook(dto: MarketDepthResponseDto | null | undefined): Ord
 }
 
 /**
- * The trades book labels each print by the side that took liquidity: `BID` = buyer-initiated (a buy), `ASK` =
- * seller-initiated (a sell), as live payloads show since 2026-12. `BUY`/`SELL` are accepted too.
+ * The trades book labels each print by the book side it hit: `ASK` is a buyer lifting the offer (a buy),
+ * `BID` is a seller hitting the bid (a sell). ThndrX colours its trade rows the same way: `ASK` green,
+ * `BID` red. `BUY` and `SELL` are accepted too. `MID`, `LCK` and anything else stay unknown.
  */
 function toTradeSide(raw: unknown): TradeSide {
   const value = typeof raw === 'string' ? raw.toUpperCase() : '';
-  if (value === 'BUY' || value === 'BID') return 'BUY';
-  if (value === 'SELL' || value === 'ASK') return 'SELL';
+  if (value === 'BUY' || value === 'ASK') return 'BUY';
+  if (value === 'SELL' || value === 'BID') return 'SELL';
   return 'UNKNOWN';
 }
 
@@ -319,6 +330,45 @@ export function toTapeTrade(dto: TradeDto | null | undefined): TapeTrade | null 
     side: toTradeSide(dto.side),
     time: parseTimestamp(dto.time),
     cursor,
+  });
+}
+
+/**
+ * Maps one KrakenD market watch row with the rules of {@link toQuote}, plus the fields only this feed sends.
+ * A price of 0 means there is none, such as the last trade price before the first trade of the day or the bid when
+ * nobody is bidding.
+ */
+export function toMarketWatchRow(
+  dto: SecuritiesMarketwatchAssetDto | null | undefined,
+): MarketWatchRow | null {
+  const quote = toQuote(dto);
+  if (!dto || !quote) return null;
+  const isIndex = quote.board === 'INDX';
+  const stockOnly = <T>(value: T | null): T | null => (isIndex ? null : value);
+  return Object.freeze({
+    ...quote,
+    lastTradePrice: positiveOrNull(quote.lastTradePrice),
+    open: positiveOrNull(quote.open),
+    high: positiveOrNull(quote.high),
+    low: positiveOrNull(quote.low),
+    bid: positiveOrNull(quote.bid),
+    ask: positiveOrNull(quote.ask),
+    week52High: positiveOrNull(quote.week52High),
+    week52Low: positiveOrNull(quote.week52Low),
+    reuters: stringOrNull(dto.reuters),
+    referencePrice: positiveOrNull(toNumber(dto.ref_price)),
+    totalBidQuantity: stockOnly(toNumber(dto.total_bids)),
+    totalAskQuantity: stockOnly(toNumber(dto.total_asks)),
+    averageChange: toNumber(dto.avg_change),
+    averageChangePercent: toNumber(dto.avg_change_prc),
+    priceAnchor1w: positiveOrNull(toNumber(dto.price_anchor_1w)),
+    priceAnchor1m: positiveOrNull(toNumber(dto.price_anchor_1m)),
+    priceAnchor6m: positiveOrNull(toNumber(dto.price_anchor_6m)),
+    priceAnchor1y: positiveOrNull(toNumber(dto.price_anchor_1y)),
+    dayTradeLimit: stockOnly(toNumber(dto.day_trade_limit)),
+    sameDayTradable: stockOnly(booleanOrNull(dto.is_same_day)),
+    priceLimitEnabled: stockOnly(booleanOrNull(dto.enable_price_limit)),
+    right: stockOnly(booleanOrNull(dto.is_right)),
   });
 }
 

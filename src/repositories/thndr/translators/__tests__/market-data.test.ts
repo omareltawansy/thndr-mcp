@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MarketwatchAssetDto } from '../../../../data-sources/thndr/dto/market-data';
+import { MARKET_WATCH_FIELDS } from '../../../../domain/market-data/market-watch';
 import {
   indicatorToQuote,
   mapCurrency,
@@ -10,6 +11,7 @@ import {
   toCandle,
   toConstituentIds,
   toInstrument,
+  toMarketWatchRow,
   toOrderBook,
   toQuote,
   toTapeTrade,
@@ -336,7 +338,7 @@ describe('toQuote', () => {
     });
   });
 
-  it('falls back to close price, computes change, and uses min/max limits', () => {
+  it('falls back to close price, leaves the change unknown, and uses min/max limits', () => {
     const quote = toQuote({
       ...row,
       last_trade_price: 0,
@@ -349,12 +351,48 @@ describe('toQuote', () => {
     expect(quote).toMatchObject({
       last: 80,
       lastTradePrice: 0,
-      change: 1,
+      change: null,
       marketCap: 80_000,
       lowerLimit: 1,
       upperLimit: 999,
       currency: 'USD',
       suspended: true,
+    });
+  });
+
+  it('leaves the change of a stock without a trade today unknown', () => {
+    const untraded = { ...row, previous_close: 79.55, last_change: -79.55, last_change_prc: 0 };
+    for (const last_trade_price of [0, '0', '0.00']) {
+      expect(toQuote({ ...untraded, last_trade_price })).toMatchObject({
+        last: 80,
+        lastTradePrice: 0,
+        previousClose: 79.55,
+        change: null,
+        changePercent: null,
+      });
+    }
+  });
+
+  it('keeps a real change of 0, and the change of a row without a last trade price', () => {
+    expect(toQuote({ ...row, last_trade_price: 79, last_change: 0, last_change_prc: 0 })).toMatchObject({
+      change: 0,
+      changePercent: 0,
+    });
+    for (const last_trade_price of [null, undefined]) {
+      const sparse = { ...row, last_trade_price };
+      expect(toQuote(sparse)).toMatchObject({ last: 80, change: 1.5, changePercent: 1.9 });
+      expect(toQuote({ ...sparse, last_change: null })).toMatchObject({ last: 80, change: 1 });
+    }
+  });
+
+  it('applies the same rule to index rows: a level of 0 has no change', () => {
+    const index = { ...row, reuters: 'EGX30', market_id: 'INDX' };
+    expect(toQuote(index)).toMatchObject({ change: 1.5, changePercent: 1.9 });
+    expect(toQuote({ ...index, last_trade_price: null })).toMatchObject({ change: 1.5, changePercent: 1.9 });
+    expect(toQuote({ ...index, last_trade_price: 0, last_change: -79, last_change_prc: 0 })).toMatchObject({
+      last: 80,
+      change: null,
+      changePercent: null,
     });
   });
 
@@ -530,9 +568,11 @@ describe('toTapeTrade', () => {
       side: 'BUY',
       time: null,
     });
-    // Live trades-book prints are labelled by the aggressor's book side: BID = buyer-initiated, ASK = seller-initiated.
-    expect(toTapeTrade({ cursor: 'a', price: 1, volume: 1, side: 'BID' })?.side).toBe('BUY');
-    expect(toTapeTrade({ cursor: 'a', price: 1, volume: 1, side: 'ask' })?.side).toBe('SELL');
+    // Labelled by the book side the print hit: ASK = a buyer lifted the offer, BID = a seller hit the bid.
+    expect(toTapeTrade({ cursor: 'a', price: 1, volume: 1, side: 'ASK' })?.side).toBe('BUY');
+    expect(toTapeTrade({ cursor: 'a', price: 1, volume: 1, side: 'bid' })?.side).toBe('SELL');
+    expect(toTapeTrade({ cursor: 'a', price: 1, volume: 1, side: 'MID' })?.side).toBe('UNKNOWN');
+    expect(toTapeTrade({ cursor: 'a', price: 1, volume: 1, side: 'LCK' })?.side).toBe('UNKNOWN');
     expect(toTapeTrade({ cursor: 'a', price: 1, volume: 1, side: 'cross' })?.side).toBe('UNKNOWN');
     expect(toTapeTrade({ cursor: 'a', price: 1, volume: 1 })?.side).toBe('UNKNOWN');
   });
@@ -551,5 +591,64 @@ describe('mapRows', () => {
     expect(mapRows([1, 2, 3], (n) => (n === 2 ? null : n * 10))).toEqual([10, 30]);
     expect(mapRows(null, (n: number) => n)).toEqual([]);
     expect(mapRows({} as never, (n: number) => n)).toEqual([]);
+  });
+});
+
+describe('toMarketWatchRow', () => {
+  it('reads a last trade price of 0 as no trade yet today', () => {
+    const row = toMarketWatchRow({
+      asset_id: ID,
+      reuters: 'COMI',
+      last_trade_price: 0,
+      last_change: -50,
+      last_change_prc: -100,
+      close_price: 50,
+    });
+    expect(row).toMatchObject({ last: 50, lastTradePrice: null, change: null, changePercent: null });
+  });
+
+  it('takes the ticker from reuters, since symbol_code holds the ISIN', () => {
+    const wire = { asset_id: ID, symbol_code: 'EGS60121C018', reuters: 'COMI' };
+    expect(toMarketWatchRow(wire)?.ticker.value).toBe('COMI');
+    const index = toMarketWatchRow({ asset_id: ID, market_id: 'INDX', reuters: 'EGX70 EWI' });
+    expect(index?.ticker.value).toBe('EGX70-EWI');
+    expect(index?.reuters).toBe('EGX70 EWI');
+  });
+
+  it('reads a price of 0 as no price', () => {
+    const zeros = { open_price: 0, high_price: 0, low_price: 0, bid_price: 0, ask_price: 0 };
+    const row = toMarketWatchRow({ asset_id: ID, reuters: 'COMI', close_price: 9.21, ...zeros });
+    expect(row).toMatchObject({ last: 9.21, open: null, high: null, low: null, bid: null, ask: null });
+  });
+
+  it('nulls the stock-only extras of an index row and any anchor of 0', () => {
+    const row = toMarketWatchRow({
+      asset_id: ID,
+      market_id: 'INDX',
+      reuters: 'EGX30',
+      total_bids: 1,
+      total_asks: 1,
+      day_trade_limit: 1,
+      is_same_day: true,
+      enable_price_limit: true,
+      is_right: false,
+      price_anchor_1w: 0,
+      price_anchor_1m: 100,
+    });
+    expect(row).toMatchObject({
+      totalBidQuantity: null,
+      totalAskQuantity: null,
+      dayTradeLimit: null,
+      sameDayTradable: null,
+      priceLimitEnabled: null,
+      right: null,
+      priceAnchor1w: null,
+      priceAnchor1m: 100,
+    });
+  });
+
+  it('maps exactly the market watch fields, the asset id and the ticker', () => {
+    const row = toMarketWatchRow({ asset_id: ID, reuters: 'COMI' });
+    expect(Object.keys(row ?? {}).sort()).toEqual([...MARKET_WATCH_FIELDS, 'instrumentId', 'ticker'].sort());
   });
 });

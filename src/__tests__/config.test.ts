@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { loadConfig, THNDRX_RUNTIME_VERSION } from '../config';
-import { DEFAULT_RATE_LIMIT } from '../data-sources/thndr/rate-limiter';
 
 describe('loadConfig', () => {
   it('uses defaults', () => {
@@ -15,8 +14,8 @@ describe('loadConfig', () => {
     expect(c.sessionFile).toMatch(/thndr-mcp[/\\]session\.json$/);
     expect(c.userAgent).toContain('thndr-mcp');
     expect(c.deviceName).toBe('thndr-mcp');
+    expect(c.accountAccess).toBe(true);
     expect(c.loginOnDemand).toBe(true);
-    expect(c.rateLimit).toEqual(DEFAULT_RATE_LIMIT);
   });
 
   it('honours overrides', () => {
@@ -29,10 +28,8 @@ describe('loadConfig', () => {
       THNDR_LOG_LEVEL: 'debug',
       THNDR_USER_AGENT: 'ua',
       THNDR_DEVICE_NAME: 'my-laptop',
+      THNDR_ACCOUNT: 'off',
       THNDR_LOGIN_ON_DEMAND: 'off',
-      THNDR_MAX_CONCURRENT_REQUESTS: '4',
-      THNDR_REQUESTS_PER_SECOND: '2.5',
-      THNDR_REQUEST_BURST: '6',
     });
     expect(c).toEqual({
       apiBaseUrl: 'https://a',
@@ -43,9 +40,18 @@ describe('loadConfig', () => {
       logLevel: 'debug',
       userAgent: 'ua',
       deviceName: 'my-laptop',
+      accountAccess: false,
       loginOnDemand: false,
-      rateLimit: { maxConcurrent: 4, requestsPerSecond: 2.5, burst: 6 },
     });
+  });
+
+  it('turns privacy mode on for off and for any value it does not recognise', () => {
+    for (const value of ['off', 'OFF', '0', 'no', ' false ', 'disabled', 'of']) {
+      expect(loadConfig({ THNDR_ACCOUNT: value }).accountAccess).toBe(false);
+    }
+    for (const value of [undefined, '', ' ', 'on', 'ON', 'true', '1', ' yes ']) {
+      expect(loadConfig({ THNDR_ACCOUNT: value }).accountAccess).toBe(true);
+    }
   });
 
   it('keeps login on demand unless it is switched off', () => {
@@ -54,32 +60,6 @@ describe('loadConfig', () => {
     }
     for (const value of ['', 'on', 'maybe']) {
       expect(loadConfig({ THNDR_LOGIN_ON_DEMAND: value }).loginOnDemand).toBe(true);
-    }
-  });
-
-  it('turns a rate limit off with 0 and keeps the default for malformed values', () => {
-    expect(
-      loadConfig({
-        THNDR_MAX_CONCURRENT_REQUESTS: '0',
-        THNDR_REQUESTS_PER_SECOND: '0',
-        THNDR_REQUEST_BURST: '0',
-      }).rateLimit,
-    ).toEqual({ maxConcurrent: 0, requestsPerSecond: 0, burst: 1 });
-    expect(
-      loadConfig({
-        THNDR_MAX_CONCURRENT_REQUESTS: '2.7',
-        THNDR_REQUESTS_PER_SECOND: '0.5',
-        THNDR_REQUEST_BURST: '0.5',
-      }).rateLimit,
-    ).toEqual({ maxConcurrent: 2, requestsPerSecond: 0.5, burst: 1 });
-    for (const value of ['', ' ', '-1', 'fast', 'Infinity']) {
-      expect(
-        loadConfig({
-          THNDR_MAX_CONCURRENT_REQUESTS: value,
-          THNDR_REQUESTS_PER_SECOND: value,
-          THNDR_REQUEST_BURST: value,
-        }).rateLimit,
-      ).toEqual(DEFAULT_RATE_LIMIT);
     }
   });
 });

@@ -35,8 +35,6 @@ API: [docs/api/market-data.md](../api/market-data.md), market status in
 | **Default indices** | The indices and benchmarks Thndr shows by default for a market (Egypt: EGX indices; US: SPY, QQQ, DIA…; UAE: FADGI…); `get_market_status` lists them with levels from the market indicators. |
 | **Dividend** (`Dividend`) | A distribution Thndr records for an instrument: **cash** (`ratio` = amount per share in `currency`) or **stock** (`ratio` = bonus shares per share held, 0.1 = one for ten), with a **record date** (holders on that day are entitled), payment **distributions** (date + part of the ratio), a frequency and a status `UPCOMING`, `ONGOING` or `PAST`. |
 | **Index** | An `INDX` instrument (EGX30, EGX30 Capped, EGX70 EWI, EGX100 EWI, EGX35-LV, Shariah, Tamayuz). Its **level** is the last value of its marketwatch row, in points. Symbols with spaces are sanitised (`EGX70-EWI`). |
-| **Technical indicator** | A value computed by thndr-mcp from a price series (ADR 0024): trend (moving averages, SuperTrend, Ichimoku, ADX…), momentum (RSI, MACD, stochastics…), volatility (Bollinger, ATR…), volume (OBV, MFI…) or levels (pivots, 52-week range). Written `id[:param…]` (`macd:12:26:9`); omitted parameters take TradingView-style defaults. Thndr publishes none. |
-| **Warm-up** | The bars an indicator needs before its value is reliable (e.g. SMA 200 needs 200; recursive ones such as EMA and RSI about four periods). Results flag `reliable: false` when the history is shorter. |
 | **Constituent** (member) | An instrument listed in an index's `constituents`. Thndr gives membership only — **no weights**. |
 | **Peer** | A comparable instrument: one of Thndr's "similar stocks" (recommendations) or another instrument of the same sector. |
 | **Screener** | A named set of filters evaluated on the marketwatch snapshot exactly as ThndrX does. A **saved screener** is stored by the user in Thndr; a **preset** is one of ThndrX's five built-in "recommended screeners" (`momentum-movers`, `breakout-radar`, `value-yield`, `steady-performers`, `reversal-watch`). |
@@ -46,10 +44,13 @@ API: [docs/api/market-data.md](../api/market-data.md), market status in
 | **Latest price** (`LatestPrice`) | Thndr's bulk price of one instrument, any market (mobile gateway `securities/v2/price`): `last` and its `kind` (`trade`, `close`, a fund's `nav`, an FX `rate`), its time, the day's open and previous close, bid/ask. |
 | **Snapshot market** | The market whose marketwatch serves a market (`snapshotMarket`): Egypt for Egypt and the simulator (it trades Egypt's listings; its own marketwatch answers 400), none for the US and the UAE. |
 | **Last price** | `last_trade_price` when > 0, else `close_price` (0 means no trade yet today), as ThndrX does. `Quote.lastTradePrice` keeps the raw value (0 before the first trade) because ThndrX's screener formulas read it. |
+| **Change**, **change %** | Today's move from the previous close. Null, not 0, when `last_trade_price` is 0 (no trade yet today): Thndr then sends minus the previous close as the change. |
 | **Price limits** | Daily price band (`lowerLimit`/`upperLimit`): the exchange's circuit-breaker limits. |
 | **Market cap** | Derived: `listedShares × last`. |
 | **Relative volume** | `volume / averageVolume30d × 100` (percent of the 30-day average). |
 | **Marketwatch** | Thndr's whole-market snapshot: one quote row per instrument of a market. |
+| **Market watch row** (`MarketWatchRow`) | One instrument's row of the ThndrX market watch (KrakenD `securities/v1/marketwatch`): a `Quote` plus the fields only this feed sends, such as the reference price, order totals, price anchors, day-trade limit and the same-day, price-limit and rights flags. A last trade price of 0 means no trade yet today, so the trade price and change are unknown. |
+| **Listing details** (`ListingDetails`) / **restriction flags** | An EGX instrument's listing status from `securities/v1/details`: tradable, shariah-compliant, volatile, illiquid, close-only, marked for delisting (with its date), foreigners allowed, OTC, rights, IPO and more; booleans are null when Thndr does not say. `restrictionsOf` lists the restriction flags it raises, in a fixed order, and `unknownRestrictionsOf` the ones Thndr does not say. |
 | **Market indicators** | Index levels and reference rates, returned as sparse quotes (last, previous close, change %). Thndr's feed ignores the market and mixes every market's indicators (EGX indices, US ETFs, ADX indices, USD/EGP); the market's default indices pick from it. |
 | **Candle** / **resolution** | One OHLCV bar. Resolutions: `1min`, `5min`, `10min`, `1h`, `1d`, `1w` (wire `1MIN`…`1W`). Egypt only: Thndr's candles are empty for US/UAE instruments. |
 | **Close point** / **closing-price history** | `{time, close}` — only a close. Outside Egypt the price history is a series of close points; open, high, low and volume are unknown and never derived. |
@@ -73,6 +74,7 @@ API: [docs/api/market-data.md](../api/market-data.md), market status in
 | **52-week range basis** | `high-low` (Egypt: daily highs and lows of candles) or `close` (elsewhere: the highest and lowest close — no intraday range is known). |
 | **Drawdown** | Fall of the close from its running peak; the **maximum drawdown** (1Y) is the largest one from the 1Y base close to the latest close. |
 | **Thndr one-year return** | Thndr's own one-year figure on the asset details (`annual_return`: value + gain/loss), shown for reference; its method is not published. |
+| **Analysed article** (`AnalysedArticle`) | A news article with Thndr's automated reading: sentiment, confidence, category, scope, an EGX-official flag and the reading's status. Information only. |
 | **News article** | An item of Thndr's news feed: a news story or an exchange disclosure (`source` `egx`, often a PDF `link` with empty content), tagged with tickers. |
 | **Macro indicator** | Egypt's macroeconomic data as ThndrX shows it: headline/core inflation (monthly and yearly), CBE overnight deposit/lending rates, treasury-bill average returns by tenor, quarterly unemployment, GDP. Overview readings carry Thndr's `growth` as `change` from the previous reading. |
 
@@ -86,7 +88,7 @@ API: [docs/api/market-data.md](../api/market-data.md), market status in
 | `Instrument` | read model | `id`, `ticker`, `name`, `assetClass`, `market`, `currency` (`EGP`/`USD`/`AED`/null), `sector`, `board`, `tradable`, `suspended`, `priceDecimals` (2 or 3 on EGX), optional `description`, `logoUrl`, `tags` (visible tag names, Thndr's order, no duplicates). |
 | `Quote` | read model | Every numeric field nullable (Thndr often omits them). `board` is `INDX` for index rows, which are in the snapshot but never screening results or peers. `relativeVolume(quote)` returns null without a 30-day average. |
 | `Screener` (`screener.ts`) | read model, deep-frozen | `id`, `name`, `market`, `preset`, `filters` (each a `ScreenerField` and a condition: `between` inclusive with open null bounds, `oneOf`, `contains` ignoring case, `equals`, `equalsNumber`) and `unsupported` (Thndr filters that cannot be evaluated, described). `SCREENER_PRESETS` holds ThndrX's presets. |
-| `matchesScreener(quote, filters)` | domain service | ThndrX's evaluator (bundle module 86697): derived `price`, `change`, `changePercent` (from `lastTradePrice` and previous close), `relativeVolume` (rounded; null fails the row), 52-week distances; `Number(null)` = 0 in ranges. `describeFilter` words a filter (`value ≥ 1,000,000`). |
+| `matchesScreener(quote, filters)` | domain service | ThndrX's evaluator (bundle module 86697): derived `price`, `change`, `changePercent` (from `lastTradePrice` and previous close, never the quote's own change: −100 % before the first trade, as in ThndrX), `relativeVolume` (rounded; null fails the row), 52-week distances; `Number(null)` = 0 in ranges. `describeFilter` words a filter (`value ≥ 1,000,000`). |
 | `Candle` | value (`createCandle`) | All of OHLCV finite, valid time, `high ≥ low`. Frozen. |
 | `ClosePoint` (`close-series.ts`, `createClosePoint`) | value | Valid time, finite close. Frozen. `sortCloses` (oldest first, one per instant), `mergeCloseSeries(finest, …, coarsest)` (a coarser series only adds points more than 12 h older than everything kept — Thndr stamps a day's close at 00:00Z in one span and 04:00Z in another), `spanCovering`, `closeGranularity`. |
 | `LatestPrice`, `quoteFromLatestPrice(instrument, price)` (`latest-price.ts`) | read model + domain service | Change = last − previous close (6 decimals), change % from a positive previous close (4 decimals), `lastTradePrice` only for a `trade` price; the quote is frozen. |
@@ -156,9 +158,10 @@ ThndrX evaluates screeners client-side on marketwatch rows; we do the same on th
   "Real Estate").
 - Range filters: price (`minPrice`/`maxPrice` on last), change % (`min/maxChangePercent`), `minValue` (traded
   value), `minRelativeVolume` (%), `maxPeRatio`, `minDividendYield` (%). A row whose field is **null fails** any
-  filter on that field.
+  filter on that field, so a stock with no trade today fails any change % filter.
 - Sort by `changePercent` (default), `value`, `volume`, `relativeVolume`, `marketCap`, `last`,
-  `dividendYieldPercent` or `peRatio`; `desc` by default. Nulls always sort last.
+  `dividendYieldPercent` or `peRatio`; `desc` by default. Nulls always sort last, so a stock
+  with no trade today is never among the top gainers or losers.
 - Returns `total` matching rows and the first `limit` (default 20, max 100), each with `relativeVolume`.
 - `preset` and `screenerId` add a ThndrX preset's or a saved screener's filters, evaluated with ThndrX's rules
   (`matchesScreener`, which differ from the explicit criteria: e.g. a null P/E counts as 0). Everything given applies

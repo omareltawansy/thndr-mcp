@@ -14,7 +14,7 @@ import {
   wma,
 } from './calculations';
 
-/** Trend indicators (ADR 0024). Same conventions as `calculations.ts`: oldest first, `null` while undefined. */
+/** Trend indicators (see design.md). Same conventions as `calculations.ts`: oldest first, `null` while undefined. */
 
 const map2 = (a: readonly Num[], b: readonly Num[], f: (x: number, y: number) => Num): Line =>
   a.map((x, i) => {

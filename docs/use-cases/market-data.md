@@ -100,7 +100,8 @@ Thndr account holder. Both run the same use-case class through `runAndPresent`
 - **Output:** `quotes` (Egypt: last, previousClose, open/high/low, change, changePercent, bid/ask and sizes, volume,
   value, trades, lower/upper price limit, 52-week high/low, P/E, EPS, dividend yield, listed shares, market cap,
   5/30/90-day average volume, last trade price and volume, board, suspended, lastTradeAt; elsewhere the thin quote
-  above), `missing` (tickers) and `notes` (only when a thin quote is included, explaining the null fields).
+  above; an Egyptian stock with no trade today has the close as `last`, a `lastTradePrice` of 0 and a null `change` and
+  `changePercent`), `missing` (tickers) and `notes` (only when a thin quote is included, explaining the null fields).
 - **Thndr endpoints:** resolve + `GET prod /assets-service/assets/marketwatch` (Egypt) and/or
   `GET gateway /securities/v2/price?asset_id=…` (repeated, sorted, ≤ 50 per call; live-verified for EGX, US and ADX
   ids 2026-10-06).
@@ -134,54 +135,6 @@ Thndr account holder. Both run the same use-case class through `runAndPresent`
 - **Thndr endpoints:** resolve + `GET krakend /feed/advanced-charts/v2/{id}/trades` (Egypt) or
   `GET prod /assets-service/charts?asset_ids={id}&option={span}&market={instrument market: us, adsm…}`.
 
-## Technical indicators — `get_technical_indicators` (`GetTechnicalIndicators`)
-
-- **Use case:** `GetTechnicalIndicators` (`Query`) in `src/application/market-data/queries/get-technical-indicators.ts`
-- **Invoke:** MCP `get_technical_indicators {"symbol": "COMI", "indicators": ["rsi", "ema:50", "macd:12:26:9"]}` ·
-  CLI `thndr get-technical-indicators COMI rsi ema:50 macd --bars 5`
-- **Goal:** any technical indicator, computed by thndr-mcp from Thndr's price data ([ADR 0024](../adr/0024-technical-indicators-computed-locally.md)).
-- **Markets:** all. Egypt: every indicator (full candles). US and UAE: indicators that need only the close; the others
-  are listed under `unavailable` with the reason.
-- **Input:** `symbol`, `market`, `indicators` (1–40 entries, `id[:param…]`, comma-separated entries accepted, ids from
-  `list_technical_indicators`; omitted parameters take the defaults), `resolution` (default `1d`), `bars` (1–500,
-  default 1: the latest value only).
-- **Main flow:**
-  1. Parse the requests (unknown id, bad parameter or broken rule such as `fast ≥ slow` → `VALIDATION_ERROR`) and drop
-     duplicates.
-  2. Fetch `bars` + the largest warm-up (capped at 2,000 bars) through `PriceSeriesLoader`: Egypt candles over a
-     calendar window sized for weekends, holidays and 4.5-hour sessions; elsewhere the closes of the shortest span
-     covering it.
-  3. Run each indicator; keep its latest value (and the last `bars` values as `series` when `bars` > 1). Values are
-     `null` while an indicator warms up.
-- **Alternative/error flows:** none of the indicators can run on this market's data or bar size → `FEATURE_DISABLED`
-  with the reasons; common errors.
-- **Output:** `{market, ticker, resolution, dataKind: "candles"|"closes", granularity, barsAnalyzed, from, to,
-  lastClose, indicators: [{indicator, name, group, description, params, latest: {time, …lines}, series?, warmupBars,
-  reliable}], unavailable: [{indicator, reason}], notes}`.
-- **Thndr endpoints:** as `get_price_history`.
-
-## Technical summary — `get_technical_summary` (`GetTechnicalSummary`)
-
-- **Use case:** `GetTechnicalSummary` (`Query`) in `src/application/market-data/queries/get-technical-summary.ts`
-- **Invoke:** MCP `get_technical_summary {"symbols": ["COMI", "HRHO"]}` · CLI `thndr get-technical-summary COMI HRHO`
-- **Goal:** a quick technical read of a list of symbols in one call.
-- **Input:** `symbols` (1–30), `market`, `resolution` (default `1d`).
-- **Main flow:** for each symbol (in parallel, within the shared rate limit), load enough bars for RSI(14),
-  MACD(12,26,9), SMA 20/50/200, EMA 20, Bollinger(20,2), Stochastic(14,1,3), ADX(14), ATR(14) and the 52-week range,
-  plus 5 bars to spot recent crossovers; return the latest values and factual statements (zones against the
-  conventional thresholds, position against the averages and bands, MACD and SMA 50/200 crossovers).
-- **Alternative/error flows:** a symbol that fails (unknown, upstream error) is reported as `{symbol, error: {code,
-  message}}` and the others still answer; indicators a market lacks data for are skipped with a note.
-- **Output:** `{resolution, indicators, results: [{symbol, ticker, market, dataKind, granularity, time, close, values,
-  facts, notes} | {symbol, error}], disclaimer}`. Statements describe the data and are not advice.
-
-## Technical indicator catalog — `list_technical_indicators` (`ListTechnicalIndicators`)
-
-- **Use case:** `ListTechnicalIndicators` (`Query`, local) in `src/application/market-data/queries/list-technical-indicators.ts`
-- **Invoke:** MCP `list_technical_indicators {"group": "momentum"}` · CLI `thndr list-technical-indicators --group momentum`
-- **Output:** `{count, usage, indicators: [{id, group, description, params: [{name, default, min, max, integer}],
-  requires: "close"|"ohlc"|"volume"|"ohlcv", spacing: "any"|"intraday"|"daily", example}]}`. No call to Thndr.
-
 ## Market depth — `get_market_depth` (`GetMarketDepth`)
 
 - **Use case:** `GetMarketDepth` (`Query`) in `src/application/market-data/queries/get-market-depth.ts`
@@ -208,8 +161,8 @@ Thndr account holder. Both run the same use-case class through `runAndPresent`
   3. Return the last trade's cursor as `nextCursor`.
 - **Alternative/error flows:** common errors. No trades → `nextCursor: null`.
 - **Output:** `ticker`, `trades` (`price`, `quantity`, `side` `BUY`/`SELL`/`UNKNOWN`, `time`, `cursor`),
-  `nextCursor`. Thndr labels each print by the side that took liquidity: `BID` or `BUY` gives `BUY`, `ASK` or
-  `SELL` gives `SELL`, anything else `UNKNOWN`.
+  `nextCursor`. Thndr labels each print by the book side it hit: `ASK` or `BUY` gives `BUY`, `BID` or `SELL` gives
+  `SELL`, anything else `UNKNOWN`.
 - **Thndr endpoints:** resolve + `GET prod /assets-service/market-depth/v3/trades-book/{id}`.
 
 ## Market status — `get_market_status` (`GetMarketStatus`)
@@ -240,6 +193,68 @@ Thndr account holder. Both run the same use-case class through `runAndPresent`
   `GET prod /assets-service/assets/market-indicators`, `GET gateway /explore/v1/default-market-indicators?market=`
   (+ `GET prod /assets-service/assets/{id}` per pick, cached for the process lifetime).
 
+## Market watch — `get_market_watch` (`GetMarketWatch`)
+
+- **Use case:** `GetMarketWatch` (`Query`) in `src/application/market-data/queries/get-market-watch.ts`
+- **Invoke:** MCP `get_market_watch {"symbols": ["COMI", "HRHO"], "fields": ["last", "peRatio"]}`; CLI
+  `thndr get-market-watch [--symbols COMI,HRHO] [--fields last,peRatio] [--limit 20] [--offset 0]`
+- **Goal:** the market watch rows of a market, one page at a time, with only the fields the caller needs.
+- **Markets:** the `market` code goes to Thndr as is (`egypt`, `us`, `adsm` for the UAE, `simulator`); the live
+  probe covered Egypt (282 rows, 63 fields).
+- **Input:** `market`, `symbols` (optional, up to 500: ticker, Reuters code or asset id, any case), `fields`
+  (optional: `MarketWatchRow` field names; default `last`, `changePercent`, `volume`, `value`, `bid`, `ask`), `limit`
+  (1 to 100, default 20), `offset` (default 0).
+- **Main flow:**
+  1. Fetch the whole market watch (one call).
+  2. Without `symbols`, take every row, sorted by ticker. With `symbols`, take the matching rows in the asked order (a
+     row named twice is kept once) and list the symbols with no row.
+  3. Cut the page and keep `instrumentId`, `ticker` and the asked fields.
+- **Alternative/error flows:** empty `symbols` or `fields` lists count as omitted. An unknown field or a `limit` over
+  100 → `INVALID_INPUT`. A KrakenD embedded error → `UPSTREAM_ERROR`; other common errors.
+- **Output:** `market`, `total` (selected rows before paging), `offset`, `rows` (`instrumentId`, `ticker`, then the
+  fields), `missing`. A stock with no trade today has the close as `last` and a null `change`, `changePercent` and
+  `lastTradePrice`.
+- **Thndr endpoints:** `GET krakend /securities/v1/marketwatch?market=`.
+
+## Listing flags — `get_listing_flags` (`GetListingFlags`)
+
+- **Use case:** `GetListingFlags` (`Query`) in `src/application/market-data/queries/get-listing-flags.ts`
+- **Invoke:** MCP `get_listing_flags {"restrictedOnly": true}`; CLI
+  `thndr get-listing-flags [COMI HRHO] [--restricted-only] [--fields isin,board] [--limit 20] [--offset 0]`
+- **Goal:** the listing status and trading restrictions ThndrX keeps per EGX instrument but does not show in its
+  market watch.
+- **Markets:** Egypt only (no `market` input).
+- **Input:** `symbols` (optional, up to 500: ticker, Reuters code or asset id, any case; omit for the whole board),
+  `restrictedOnly` (default false: keep only instruments that raise a restriction flag), `fields` (optional: row
+  field names; default `restrictions`, `unknownFlags`, `shariahCompliant`), `limit` (1 to 100, default 20), `offset`
+  (default 0).
+- **Main flow:**
+  1. Fetch Egypt's market watch, which lists every EGX instrument with its asset id (no per-symbol search), and drop
+     its index rows (board `INDX`). An index named in `symbols` is listed in `missing`.
+  2. Without `symbols`, take every row, sorted by ticker. With `symbols`, take the matching rows in the asked order
+     and list the symbols with no row.
+  3. Fetch the listing details of every selected asset id (duplicates removed), 10 per call, one call after another,
+     and put them in the selected order.
+  4. Derive each row's restriction flags, in this order: `volatile`, `illiquid`, `closeOnly`, `markedForDelisting`,
+     `otc`, `right`, `notTradable` (tradable is false), `noForeigners` (foreigners allowed is false). A flag Thndr
+     leaves unset is not raised; the row names it in `unknownFlags`. An unset `right` is read from the market watch.
+  5. Count the flags over every selected stock with details, and list the selected stocks without details in
+     `notReturned`.
+  6. With `restrictedOnly`, list in `unknownFlags` the stocks with no raised flag and at least one unknown flag, and
+     keep only the rows with a raised flag.
+  7. Set `total`, cut the page and keep `instrumentId`, `ticker` and the asked fields.
+- **Alternative/error flows:** a KrakenD embedded error → `UPSTREAM_ERROR`; other common errors.
+- **Output:** `market` (`egypt`), `total` (rows before paging), `offset`, `summary` (instruments per restriction flag,
+  plus `shariahCompliant`), `rows` (`instrumentId`, `ticker`, then the fields, from `isin`, `reuters`, `board`,
+  `industry`, `tradable`, `shariahCompliant`, `volatile`, `illiquid`, `closeOnly`, `markedForDelisting`,
+  `delistingDate`, `foreignersAllowed`, `marginable`, `otc`, `right`, `ipo`, `realtimePrice`, `marketBuyEnabled`,
+  `excludedFromMovers`, `riskLevel`, `ceo`, `headquarters`, `establishedAt`, `restrictions`, `unknownFlags`), `missing`,
+  `notReturned` (`instrumentId`, `ticker`; empty when none) and, only with `restrictedOnly`, `unknownFlags`
+  (`ticker`, `flags`). Booleans are null when Thndr does not say. Do not read a stock in `notReturned` or
+  `unknownFlags` as unrestricted.
+- **Thndr endpoints:** `GET krakend /securities/v1/marketwatch?market=egypt`, then
+  `GET krakend /securities/v1/details?asset_id=…` (up to 10 ids per call).
+
 ## Screen the market — `screen_market` (`ScreenMarket`)
 
 - **Use case:** `ScreenMarket` (`Query`) in `src/application/market-data/queries/screen-market.ts`
@@ -259,7 +274,8 @@ Thndr account holder. Both run the same use-case class through `runAndPresent`
   3. Add relative volume to each row; apply the explicit criteria (null fields fail their filter) **and** the
      preset's and saved screener's filters, evaluated exactly as ThndrX does
      ([api §5.1](../api/market-data.md)).
-  4. Sort (nulls last) and take `limit`.
+  4. Sort (nulls last) and take `limit`. A stock with no trade today has a null `changePercent`: it fails the explicit
+     change filters and sorts last.
 - **Alternative/error flows:** unknown `index` → `NOT_FOUND` (lists the indices); unknown `screenerId` →
   `NOT_FOUND`; a saved screener with a filter thndr-mcp cannot evaluate, or saved for another market →
   `VALIDATION_ERROR` naming it; unknown
@@ -413,7 +429,12 @@ Thndr account holder. Both run the same use-case class through `runAndPresent`
   at the current price (`valuationPrice.basis: "currentPrice"`, as ThndrX does) with a note. Candles that do not
   reach back to the period end (Thndr serves about 5 years; only a company whose latest period ended earlier) →
   current price with a note, where ThndrX leaves the multiples empty. Banks: compared the same way, with a note
-  that ThndrX does not show this panel for banks. Common errors.
+  that ThndrX does not show this panel for banks. A company that reports in a currency other than it trades in
+  (e.g. `ORAS` reports in USD, trades in EGP) → its valuation price is converted into its reporting currency with
+  Thndr's `USD/EGP` indicator before the price-based multiples are computed (ADR 0023; a deviation from ThndrX,
+  which does not), with a note. Each company is reconciled against its own trading currency; a mismatch that
+  cannot be reconciled (rate unavailable, a non-EGP↔USD pair, or a currency we do not model) omits that company's
+  price-based multiples with a note rather than showing nonsense. Common errors.
 - **Output:** `ticker`, `name`, `currency`, `mode`, `basis` (what the periods mean), `latestPeriod`, `units`,
   `metrics` (`{<key>: {latest: {period, value}, series: [{period, value}]}}`), `unavailable?`, `availableMetrics`,
   and with `compareToSector` `sectorComparison` (`sector`, `companies`, `companiesWithData`, `method`,
@@ -459,6 +480,34 @@ Thndr account holder. Both run the same use-case class through `runAndPresent`
   have empty content: their text is the PDF at `link`.
 - **Thndr endpoints:** (resolve) + `GET prod /api/post/news/?asset_id=&locale=&page=`; US market news:
   `GET gateway /news/v1/market?markets=us&page=&page_size=25` (same item shape; `locale` not sent).
+
+## Analysed news feed — `get_news_feed` (`GetNewsFeed`)
+
+- **Use case:** `GetNewsFeed` (`Query`) in `src/application/market-data/queries/get-news-feed.ts`
+- **Invoke:** MCP `get_news_feed {"symbol": "COMI", "sentiment": "negative"}`; CLI
+  `thndr get-news-feed COMI [--sentiment negative] [--limit 5] [--page 2] [--locale ar] [--content-chars 0]`;
+  market-wide: `thndr get-news-feed`
+- **Goal:** recent EGX news with Thndr's AI reading of each article, for one instrument or the whole market.
+- **Markets:** Egypt only (no `market` input; `symbol` is resolved in Egypt).
+- **Input:** `symbol` (optional; omit for Egypt's market-wide feed), `page` (default 1, 25 per page), `limit` (keep
+  the first N articles, 1 to 25, default 25), `sentiment` (`positive`, `neutral` or `negative`: keep only those, within
+  the page), `locale` (`en` default, `ar`: language of the title and summary), `contentChars` (truncate each summary
+  to N characters, 0 to 5000, default 300, 0 omits it).
+- **Main flow:**
+  1. Resolve the symbol when given.
+  2. Fetch the page (newest first): the instrument's articles, or Egypt's market-wide feed.
+  3. Count the page's sentiment (`positive`, `neutral`, `negative`, `unknown`) before any filter.
+  4. Apply the `sentiment` filter, keep the first `limit` articles and truncate summaries longer than
+     `contentChars` (adds `…`).
+- **Alternative/error flows:** a page past the last one (Thndr answers 404 for `page` > 1) → empty `items`. Common
+  errors.
+- **Output:** `ticker` (or null), `locale`, `page`, `total` (Thndr's count, or null), `hasMore` (another page exists,
+  or the filter and `limit` left articles out), `sentimentCounts`, `items` (`[{id, title, summary?, source, link,
+  publishedAt, tickers, sentiment, confidence, category, scope, egxOfficial, aiStatus}]`). Each analysis field is null
+  when Thndr has none; `aiStatus` is `ok` when the reading is complete. Sentiment is Thndr's automated reading, given
+  as information only.
+- **Thndr endpoints:** (resolve) + `GET krakend /news/v1/articles?asset_id=&page=&page_size=25`; market-wide:
+  `GET gateway /explore/v1/news/articles?market=egypt&page=&page_size=25`.
 
 ## Egypt economic indicators — `get_economic_indicators` (`GetEconomicIndicators`)
 

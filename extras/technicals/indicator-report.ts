@@ -1,11 +1,11 @@
-import type { Line } from '../../../domain/market-data/indicators/calculations';
+import { roundTo } from '../../src/domain/shared-kernel/guards';
+import type { Line } from './indicators/calculations';
 import {
   type IndicatorRequest,
   type IndicatorSeries,
   parseIndicatorRequest,
   unavailableReason,
-} from '../../../domain/market-data/indicators/catalog';
-import { roundTo } from '../../../domain/shared-kernel/guards';
+} from './indicators/catalog';
 import type { LoadedSeries } from './price-series-loader';
 
 /** One bar of an indicator: its time and every output line's value (null while the indicator is warming up). */
